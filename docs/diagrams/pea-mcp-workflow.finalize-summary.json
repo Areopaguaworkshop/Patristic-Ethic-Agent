@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "workflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-workflow.json",
+    "sha256": "54a5023f5b16e5862a413eba65737a10937b623fa1bd5a29bbe370e7c2f907e6",
+    "bytes": 4348
+  },
+  "artifact": {
+    "path": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-workflow.html",
+    "sha256": "8a6376859894c8c49b492855498822a73ded0ee041528eb90d0f1cecfcaa2938",
+    "bytes": 837153
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-workflow.finalize.json",
+    "summaryReceipt": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-workflow.finalize-summary.json",
+    "browserCheckReceipt": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-workflow.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.2.0",
+    "availableVersion": "3.3.5",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.3.5",
+    "severity": "normal",
+    "summary": "Fixes the macOS Chrome disk leak in visual-check, speeds up Architecture routing ~28%, adds Thai locale, and ships Light-DOM Explainer and layout updates.",
+    "checkedAt": "2026-12-13T19:54:39.181Z",
+    "source": "network",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.2.0 → 3.3.5. A newer release is available. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.3.5. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:9bd02384334090925b39bd08475b08853969c123bd8d120e85eefcc11c903277"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 14556,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

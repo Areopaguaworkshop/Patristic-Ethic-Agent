@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "4c1e7373-fee3-4034-a849-6080ec145bf4",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-architecture.json",
+  "output": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-architecture.html",
+  "specification": {
+    "sha256": "a08738a883d5dedbe4e6d38466b8db70b3ae324fa44b2da22dc0d89effabf34f",
+    "bytes": 3964
+  },
+  "artifact": {
+    "sha256": "79499c9327fed45f2e0b5ff25bfc8349bc76cd09568662b0961dbc380c56ae42",
+    "bytes": 836864
+  }
+}

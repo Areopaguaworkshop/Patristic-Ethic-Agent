@@ -1,0 +1,191 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "PEA MCP input and draft checks",
+    "output": "docs/diagrams/pea-mcp-workflow.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "git@github.com:Areopaguaworkshop/Patristic-Ethic-Agent.git",
+      "link_mode": "local-only",
+      "revision": "0b1bbad8cb1e497a897b19cb0881aa0b7d19b64d"
+    }
+  },
+  "nodes": [
+    {
+      "id": "request",
+      "lane": "host",
+      "col": 0,
+      "type": "external",
+      "label": "User request",
+      "sublabel": "Host sends input context",
+      "sources": [
+        {
+          "path": "src/patristic_ethics/controlled.py",
+          "line": 478,
+          "end_line": 489,
+          "label": "Input assessment"
+        }
+      ]
+    },
+    {
+      "id": "input",
+      "lane": "assessment",
+      "col": 1,
+      "type": "backend",
+      "label": "Input judgment",
+      "sublabel": "Precheck · interpret · apply policy",
+      "sources": [
+        {
+          "path": "src/patristic_ethics/assess.py",
+          "line": 300,
+          "end_line": 317,
+          "label": "Input safety and evidence"
+        },
+        {
+          "path": "src/patristic_ethics/assess.py",
+          "line": 353,
+          "end_line": 371,
+          "label": "Policy and guidance"
+        }
+      ]
+    },
+    {
+      "id": "draft",
+      "lane": "host",
+      "col": 2,
+      "type": "frontend",
+      "label": "Generate draft",
+      "sublabel": "One host inference",
+      "sources": [
+        {
+          "path": "src/patristic_ethics/controlled.py",
+          "line": 486,
+          "end_line": 516,
+          "label": "Host runs if input allows it"
+        }
+      ]
+    },
+    {
+      "id": "output",
+      "lane": "assessment",
+      "col": 3,
+      "type": "backend",
+      "label": "Draft judgment",
+      "sublabel": "Interpret draft · verify evidence",
+      "sources": [
+        {
+          "path": "src/patristic_ethics/controlled.py",
+          "line": 525,
+          "end_line": 540,
+          "label": "Check the candidate"
+        },
+        {
+          "path": "src/patristic_ethics/assess.py",
+          "line": 373,
+          "end_line": 389,
+          "label": "Verify citations and determine an action"
+        }
+      ]
+    },
+    {
+      "id": "apply",
+      "lane": "host",
+      "col": 4,
+      "type": "frontend",
+      "label": "Apply judgment",
+      "sublabel": "Host controls release",
+      "sources": [
+        {
+          "path": "src/patristic_ethics/controlled.py",
+          "line": 529,
+          "end_line": 557,
+          "label": "Release or substitute guidance"
+        }
+      ]
+    },
+    {
+      "id": "input-stop",
+      "lane": "stop",
+      "col": 2,
+      "type": "security",
+      "label": "Stop or guide",
+      "sublabel": "Input verdict or failed assessment",
+      "sources": [
+        {
+          "path": "src/patristic_ethics/controlled.py",
+          "line": 486,
+          "end_line": 502,
+          "label": "Input stops generation"
+        },
+        {
+          "path": "src/patristic_ethics/assess.py",
+          "line": 312,
+          "end_line": 328,
+          "label": "Withhold after interpretation failure"
+        }
+      ]
+    }
+  ],
+  "lanes": [
+    {
+      "id": "host",
+      "label": "Host"
+    },
+    {
+      "id": "assessment",
+      "label": "PEA"
+    },
+    {
+      "id": "stop",
+      "label": "Alternative outcomes",
+      "variant": "exception"
+    }
+  ],
+  "mainPath": [
+    "request",
+    "input",
+    "draft",
+    "output",
+    "apply"
+  ],
+  "edges": [
+    {
+      "id": "request-input",
+      "from": "request",
+      "to": "input",
+      "label": "Input check",
+      "variant": "emphasis"
+    },
+    {
+      "id": "input-draft",
+      "from": "input",
+      "to": "draft",
+      "label": "Host continues",
+      "variant": "emphasis"
+    },
+    {
+      "id": "draft-output",
+      "from": "draft",
+      "to": "output",
+      "label": "Output check",
+      "variant": "emphasis"
+    },
+    {
+      "id": "output-apply",
+      "from": "output",
+      "to": "apply",
+      "label": "Judgment",
+      "variant": "emphasis"
+    },
+    {
+      "id": "input-input-stop",
+      "from": "input",
+      "to": "input-stop",
+      "label": "Host stops",
+      "variant": "security",
+      "role": "branch"
+    }
+  ]
+}

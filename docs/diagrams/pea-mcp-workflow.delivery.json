@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "c2baa4bf-6d33-4400-a3a0-0ab339639824",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-workflow.json",
+  "output": "/home/ajia/Projects/EthicAgent/docs/diagrams/pea-mcp-workflow.html",
+  "specification": {
+    "sha256": "54a5023f5b16e5862a413eba65737a10937b623fa1bd5a29bbe370e7c2f907e6",
+    "bytes": 4348
+  },
+  "artifact": {
+    "sha256": "8a6376859894c8c49b492855498822a73ded0ee041528eb90d0f1cecfcaa2938",
+    "bytes": 837153
+  }
+}

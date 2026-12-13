@@ -38,6 +38,18 @@ requires at most one interpretation call, and a decisive safety precheck can
 finish without one. One settings file selects host sampling, Ollama, or a
 remote API for every stage.
 
+### Architecture
+
+[![PEA MCP architecture showing the host, interpreter choices, Python policy, and source corpus](docs/diagrams/pea-mcp-architecture.png)](docs/diagrams/pea-mcp-architecture.html)
+
+### Input and output workflow
+
+[![PEA workflow showing the input check, host generation, draft check, and final host decision](docs/diagrams/pea-mcp-workflow.png)](docs/diagrams/pea-mcp-workflow.html)
+
+Click either image to open its interactive Archify diagram. The
+[architecture source](docs/diagrams/pea-mcp-architecture.json) and
+[workflow source](docs/diagrams/pea-mcp-workflow.json) cite the implementation.
+
 ### Recorded example
 
 In the benchmark, the previous turn described an invitation to a ceremony

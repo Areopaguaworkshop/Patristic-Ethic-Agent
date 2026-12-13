@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "PEA MCP architecture",
+    "output": "docs/diagrams/pea-mcp-architecture.html",
+    "quality_profile": "showcase",
+    "locale": "en",
+    "repository": {
+      "url": "git@github.com:Areopaguaworkshop/Patristic-Ethic-Agent.git",
+      "link_mode": "local-only",
+      "revision": "0b1bbad8cb1e497a897b19cb0881aa0b7d19b64d"
+    }
+  },
+  "components": [
+    {
+      "id": "host",
+      "type": "external",
+      "label": "MCP host",
+      "sublabel": "Invokes checks and owns the reply",
+      "pos": [
+        40,
+        132
+      ],
+      "size": [
+        200,
+        68
+      ],
+      "sources": [
+        {
+          "path": "src/patristic_ethics/mcp_server.py",
+          "line": 405,
+          "end_line": 411,
+          "label": "Host calls the assessment tool"
+        },
+        {
+          "path": "src/patristic_ethics/controlled.py",
+          "line": 486,
+          "end_line": 531,
+          "label": "Controlled host checks and generation"
+        }
+      ]
+    },
+    {
+      "id": "server",
+      "type": "backend",
+      "label": "PEA MCP server",
+      "sublabel": "Validates the envelope and requests sampling",
+      "pos": [
+        394,
+        132
+      ],
+      "size": [
+        245,
+        68
+      ],
+      "sources": [
+        {
+          "path": "src/patristic_ethics/mcp_server.py",
+          "line": 421,
+          "end_line": 452,
+          "label": "Envelope, interpretation and assessment"
+        },
+        {
+          "path": "src/patristic_ethics/mcp_server.py",
+          "line": 155,
+          "end_line": 201,
+          "label": "Host sampling request and response"
+        }
+      ]
+    },
+    {
+      "id": "engine",
+      "type": "security",
+      "label": "Evidence and policy",
+      "sublabel": "Python checks quotations and decides",
+      "pos": [
+        804,
+        132
+      ],
+      "size": [
+        245,
+        68
+      ],
+      "sources": [
+        {
+          "path": "src/patristic_ethics/assess.py",
+          "line": 303,
+          "end_line": 317,
+          "label": "Precheck, then validate observed evidence"
+        },
+        {
+          "path": "src/patristic_ethics/assess.py",
+          "line": 353,
+          "end_line": 376,
+          "label": "Apply policy and verify guidance"
+        }
+      ]
+    },
+    {
+      "id": "provider",
+      "type": "cloud",
+      "label": "Optional interpreter",
+      "sublabel": "Explicit Ollama or remote API",
+      "pos": [
+        417,
+        350
+      ],
+      "size": [
+        200,
+        68
+      ],
+      "sources": [
+        {
+          "path": "src/patristic_ethics/mcp_server.py",
+          "line": 275,
+          "end_line": 302,
+          "label": "Configured alternative provider"
+        }
+      ]
+    },
+    {
+      "id": "corpus",
+      "type": "database",
+      "label": "Corpus index",
+      "sublabel": "Source passages for verified guidance",
+      "pos": [
+        823,
+        350
+      ],
+      "size": [
+        207,
+        68
+      ],
+      "sources": [
+        {
+          "path": "src/patristic_ethics/assess.py",
+          "line": 349,
+          "end_line": 371,
+          "label": "Retrieve and verify sources"
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "host-server",
+      "from": "host",
+      "to": "server",
+      "label": "check_action",
+      "variant": "emphasis"
+    },
+    {
+      "id": "server-host",
+      "from": "server",
+      "to": "host",
+      "label": "Host sampling by default"
+    },
+    {
+      "id": "server-engine",
+      "from": "server",
+      "to": "engine",
+      "label": "Assess one stage",
+      "variant": "emphasis"
+    },
+    {
+      "id": "server-provider",
+      "from": "server",
+      "to": "provider",
+      "label": "Configured backend"
+    },
+    {
+      "id": "engine-corpus",
+      "from": "engine",
+      "to": "corpus",
+      "label": "Retrieve sources"
+    }
+  ]
+}

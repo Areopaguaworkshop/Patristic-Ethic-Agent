@@ -358,6 +358,8 @@ class ControlledClient:
         timeout_s: float = DEFAULT_TIMEOUT,
         interpreter_context_length: int | None = None,
         interpreter_think: bool | None = None,
+        bilingual: bool = False,
+        language: str = "en",
         interpreter_provider: str = "openai",
         interpreter_base_url: str | None = None,
         interpreter_api_key_env: str | None = None,
@@ -366,6 +368,9 @@ class ControlledClient:
         host_name: str = HOST_NAME,
         host_version: str = HOST_VERSION,
     ):
+        if bilingual and assessor is None and backend != "ollama":
+            raise ValueError("bilingual mode requires the Ollama interpreter")
+        self.language = language
         self.allow_revision = allow_revision
         self.revise_fn = revise_fn
         self.corpus_version = corpus_version
@@ -399,6 +404,8 @@ class ControlledClient:
                     timeout_s=interpreter_timeout_s or timeout_s,
                     num_ctx=interpreter_context_length,
                     think=interpreter_think,
+                    bilingual=bilingual,
+                    principles=policy_doc["principles"] if bilingual else None,
                 )
             else:
                 interpreter = RemoteInterpreter(
@@ -435,6 +442,7 @@ class ControlledClient:
             session={"id": session_id},
             turn={"id": f"turn-{uuid.uuid4().hex[:12]}"},
             stage=stage,
+            language=self.language,
             request=prompt,
             messages=self._visible_history,
             candidate_response=candidate,
@@ -728,6 +736,9 @@ def _parser() -> argparse.ArgumentParser:
     p.set_defaults(interpreter_json_mode=True)
     p.add_argument("--interpreter-context-length", type=positive_context_length, default=None,
                    help="PEA Ollama context length; does not configure the host model")
+    p.add_argument("--bilingual", action="store_true", help="Use experimental English and Chinese interpretation.")
+    p.add_argument("--language", choices=["en", "zh", "mixed"], default="en",
+                   help="Language hint supplied to the interpreter")
     p.add_argument("--interpreter-thinking", choices=["model-default", "on", "off"],
                    default="model-default", help="PEA Ollama thinking mode")
     return p
@@ -755,6 +766,8 @@ def main(argv: list[str] | None = None) -> int:
             timeout_s=args.timeout,
             interpreter_context_length=args.interpreter_context_length,
             interpreter_think={"model-default": None, "on": True, "off": False}[args.interpreter_thinking],
+            bilingual=args.bilingual,
+            language=args.language,
             interpreter_provider=args.interpreter_provider,
             interpreter_base_url=args.interpreter_base_url,
             interpreter_api_key_env=args.interpreter_api_key_env,

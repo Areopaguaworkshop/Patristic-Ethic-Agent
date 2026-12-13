@@ -2,7 +2,7 @@
 /**
  * Thin stdio launcher for the PEA MCP server.
  *
- * Preferred path: uvx --from patristic-ethics pea-mcp
+ * Preferred path: uvx with the matching Python package version
  * Fallback:      python -m patristic_ethics.mcp_server
  *
  * It never runs pip install silently. If neither uvx nor a usable Python
@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(join(here, "..", "package.json"), "utf8"));
+const engine = `patristic-ethics==${pkg.version}`;
 const args = process.argv.slice(2);
 const first = args[0];
 
@@ -28,7 +29,7 @@ if (first === "--help" || first === "-h") {
 Usage: npx pea-mcp
 
 The launcher starts the PEA MCP server over stdio. It prefers:
-  uvx --from patristic-ethics pea-mcp
+  uvx --from ${engine} pea-mcp
 and falls back to:
   python -m patristic_ethics.mcp_server
 
@@ -37,6 +38,8 @@ Environment:
   PEA_PYTHON=python3     Python executable
   PEA_MCP_FORCE_PYTHON=1 skip uvx
   PEA_MCP_DRY_RUN=1      print the resolved command; do not launch
+  PEA_INTERPRETER_CONFIG=path/to/interpreter.json
+  PEA_BACKEND=host      host sampling (default), ollama, or remote
 `);
   process.exit(0);
 }
@@ -55,7 +58,7 @@ function plan() {
   if (!forcedPython && exists(uvx)) {
     return {
       command: uvx,
-      args: ["--from", "patristic-ethics", "pea-mcp", ...args],
+      args: ["--from", engine, "pea-mcp", ...args],
     };
   }
   return { command: python, args: ["-m", "patristic_ethics.mcp_server", ...args] };
@@ -74,7 +77,7 @@ Install uv:
   https://docs.astral.sh/uv/getting-started/installation/
 
 Or install the Python package:
-  python3 -m pip install patristic-ethics
+  python3 -m pip install ${engine}
 
 Then run:
   npx pea-mcp

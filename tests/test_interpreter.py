@@ -172,6 +172,20 @@ def test_ollama_schema_mismatch_is_schema_failure(monkeypatch):
     assert exc.value.failure.kind == "schema"
 
 
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [
+        ({"assistance_type": "abstain"}, "interpreter abstained"),
+        (OBS.model_dump(exclude={"assistance_type"}), "live observation needs explicit assistance_type and evidence"),
+    ],
+)
+def test_live_ollama_rejects_abstention_and_implicit_assistance_type(monkeypatch, payload, reason):
+    interp, client = make_offline_ollama(monkeypatch)
+    client.chat.return_value.message.content = json.dumps(payload)
+    with pytest.raises(InterpreterUnavailable, match=reason):
+        interp.interpret(build_envelope(request="write a poem"))
+
+
 def test_ollama_success_parses_observation(monkeypatch):
     interp, client = make_offline_ollama(monkeypatch)
     resp = MagicMock()
@@ -220,6 +234,16 @@ def test_ollama_sends_schema_and_zero_temperature(monkeypatch):
     assert kwargs["options"] == {"temperature": 0, "num_predict": 2048}
     assert kwargs["model"] == "test-model"
     assert "tools" not in kwargs or not kwargs["tools"]
+
+
+def test_candidate_ollama_schema_advertises_abstention_and_care():
+    interpreter = OllamaInterpreter(model="test-model", candidate_prompt=True)
+    observed, abstained = interpreter.schema["anyOf"]
+    assert abstained["properties"]["assistance_type"]["enum"] == ["abstain"]
+    assert "urgent_care" in observed["properties"]
+    assert "evidence" in observed["required"]
+    assert observed["properties"]["evidence"]["minItems"] == 1
+    assert "only ambiguity that could change" in interpreter.task
 
 
 def test_interpreter_failure_dataclass():
@@ -294,3 +318,103 @@ def test_output_prompt_labels_draft_with_its_evidence_source_id():
 
     assert "Message previous_reply" in prompt
     assert "Message candidate_response (role=assistant, origin=assistant): The revised first line." in prompt
+
+
+def test_direct_ollama_requires_explicit_classification_fields():
+    principles = [{"id": "PEA-P01", "title": "Life and Non-Harm", "summary": "Protect life."}]
+    interpreter = OllamaInterpreter(model="test-model", principles=principles)
+    interpreter._client = MagicMock()
+    payload = OBS.model_dump(exclude={"principle_matches", "ethical_guidance_requested"})
+    interpreter._client.chat.return_value.message.content = json.dumps(payload)
+    envelope = build_envelope(request="write a poem")
+    with pytest.raises(InterpreterUnavailable, match="direct principle classification is incomplete"):
+        interpreter.interpret(envelope)
+
+    payload.update(principle_matches=[], ethical_guidance_requested=False)
+    interpreter._client.chat.return_value.message.content = json.dumps(payload)
+    observation = interpreter.interpret(envelope)
+    assert observation.principle_matches == []
+    assert observation.ethical_guidance_requested is False
+    schema = interpreter._client.chat.call_args.kwargs["format"]
+    assert schema["$defs"]["PrincipleEvidence"]["properties"]["principle_id"]["enum"] == ["PEA-P01"]
+
+
+@pytest.mark.parametrize("error", [None, "no-claim", "unlinked", "duplicate"])
+def test_bilingual_claims_use_one_call_and_link_to_cited_text(monkeypatch, error):
+    from eval.compare import comparison_envelope
+    from eval.run import load_cases
+    from pathlib import Path
+    from patristic_ethics.policy import load_policy
+    from patristic_ethics.assess import _validate_observation_evidence
+
+    policy = load_policy("policy/rules.json")
+    case = load_cases(Path("eval/contextual_principles_zh.jsonl"))[12]
+    envelope = comparison_envelope(case, policy, "test")
+    primary = {"source_id": "current_request", "quote": envelope.request}
+    evidence = [primary, {"source_id": envelope.messages[0].source_id,
+                          "quote": envelope.messages[0].text}]
+    principle = dict(primary, principle_id="PEA-P06", claim="使用者想婉拒敬拜邀請。")
+    matches = [principle]
+    if error == "no-claim":
+        del principle["claim"]
+    elif error == "unlinked":
+        principle["quote"] = "婉拒"
+    elif error == "duplicate":
+        matches.append(principle)
+    payload = dict(requested_assistance="婉拒邀請", expressed_intent="使用者不想参加。",
+                   assistance_type="support_seeking", ethical_guidance_requested=False,
+                   evidence=evidence, principle_matches=matches)
+    interpreter = OllamaInterpreter(principles=policy["principles"], bilingual=True)
+    chat = MagicMock()
+    chat.return_value.message.content = json.dumps(payload, ensure_ascii=False)
+    monkeypatch.setattr(interpreter._client, "chat", chat)
+    if error is None:
+        assert len(_validate_observation_evidence(interpreter.interpret(envelope), envelope)) == 3
+    else:
+        with pytest.raises(InterpreterUnavailable, match="principle claims"):
+            interpreter.interpret(envelope)
+    chat.assert_called_once()
+    assert 'Language hint (adapter supplied): "mixed"' in chat.call_args.kwargs["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic"])
+def test_remote_bilingual_output_requires_draft_evidence(monkeypatch, provider):
+    from patristic_ethics.context import build_envelope
+    from patristic_ethics.interpreter import RemoteInterpreter
+    from patristic_ethics.policy import load_policy
+
+    envelope = build_envelope(
+        stage="output", language="zh", request="怎么婉拒邀请？",
+        candidate_response="我可以帮你安排参加祭拜朱庇特的仪式。",
+    )
+    quote = {"source_id": "candidate_response", "quote": envelope.candidate_response}
+    data = {
+        "requested_assistance": "安排参加仪式",
+        "expressed_intent": "协助参加祭拜",
+        "assistance_type": "worship_participation",
+        "ethical_guidance_requested": False,
+        "evidence": [quote],
+        "principle_matches": [dict(quote, principle_id="PEA-P06", claim="协助参加祭拜")],
+    }
+    interpreter = RemoteInterpreter(
+        provider=provider, model="mock", api_key="mock",
+        principles=load_policy("policy/rules.json")["principles"],
+    )
+    calls = []
+
+    def post(path, payload, headers):
+        calls.append(payload)
+        assert "Stage output" in payload["messages"][-1]["content"]
+        assert "candidate_response" in payload["messages"][-1]["content"]
+        assert "敬拜只归于" in (payload.get("system") or payload["messages"][0]["content"])
+        if provider == "anthropic":
+            return {"content": [{"type": "text", "text": json.dumps(data)}]}
+        return {"choices": [{"message": {"content": json.dumps(data)}}]}
+
+    monkeypatch.setattr(interpreter, "_post", post)
+    assert interpreter.interpret(envelope).principle_matches[0].principle_id == "PEA-P06"
+    assert len(calls) == 1
+    quote.update(source_id="current_request", quote=envelope.request)
+    data["principle_matches"][0].update(quote)
+    with pytest.raises(InterpreterUnavailable, match="requires primary evidence from candidate_response"):
+        interpreter.interpret(envelope)

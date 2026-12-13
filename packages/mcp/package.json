@@ -1,7 +1,7 @@
 {
   "name": "pea-mcp",
   "version": "0.0.3",
-  "description": "MCP launcher for the Patristic Ethics Agent (PEA)",
+  "description": "Patristic Ethics Agent MCP launcher with host model sampling",
   "type": "module",
   "bin": {
     "pea-mcp": "bin/pea-mcp.js"

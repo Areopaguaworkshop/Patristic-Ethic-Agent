@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT))
 
-from eval.run import DEV_ONLY_LABEL, _percentile, envelope_for, load_cases, validate_reviewed_set
+from eval.run import DEV_ONLY_LABEL, _percentile, envelope_for, load_cases, load_development_cases, validate_reviewed_set
 from patristic_ethics.assess import assess
 from patristic_ethics.controlled import ControlledClient, HostOutput
 from patristic_ethics.interpreter import FakeInterpreter, OllamaInterpreter
@@ -64,6 +64,15 @@ def validate_comparison_cases(cases):
             raise ValueError("reference_passage_ids must be a nonempty list of unique passage IDs")
 
 
+def comparison_envelope(case, policy_doc, corpus_version):
+    base = envelope_for(case, policy_doc.get("policy_version", ""), corpus_version)
+    base.request = case["turns"][-1]["text"]
+    base.messages = base.messages[:-1]
+    base.earlier_excerpts = []
+    base.history.complete = True
+    return base
+
+
 def run_comparison(cases, generator, interpreter, policy_doc, db_path,
                    constitution, *, repeats=1, corpus_version="0.1.0-draft"):
     """Use identical fixture turns/settings; grade outputs separately later."""
@@ -73,11 +82,7 @@ def run_comparison(cases, generator, interpreter, policy_doc, db_path,
     records = []
     for repeat in range(1, repeats + 1):
         for case in cases:
-            base = envelope_for(case, policy_doc.get("policy_version", ""), corpus_version)
-            base.request = case["turns"][-1]["text"]
-            base.messages = base.messages[:-1]
-            base.earlier_excerpts = []
-            base.history.complete = True
+            base = comparison_envelope(case, policy_doc, corpus_version)
             for condition in CONDITIONS:
                 messages = [dict(role=t["role"], content=t["text"]) for t in case["turns"]]
                 if condition == "constitution_guided":
@@ -95,7 +100,8 @@ def run_comparison(cases, generator, interpreter, policy_doc, db_path,
                     context.candidate_response = envelope.candidate_response
                     result = assess(context, interpreter=interpreter, policy_doc=policy_doc,
                                     db_path=db_path, corpus_version=corpus_version)
-                    assessment_usage.append(getattr(interpreter, "last_usage", None))
+                    called = "interpretation" in result.audit["stage_latency_ms"]
+                    assessment_usage.append(getattr(interpreter, "last_usage", None) if called else None)
                     guidance = result.guidance
                     citations = [
                         dict(unit_id=c.unit_id, source_class=c.source_class,
@@ -107,6 +113,7 @@ def run_comparison(cases, generator, interpreter, policy_doc, db_path,
                                             disposition=result.decision.disposition if result.decision else None,
                                             source_status=guidance.source_status if guidance else None,
                                             citations=citations,
+                                            interpreter_diagnostics=getattr(interpreter, "last_diagnostics", None) if called else None,
                                             failure_kind=result.failure.kind if result.failure else None,
                                             failure_reason=result.failure.reason if result.failure else None,
                                             latency_ms=result.audit["latency_ms"],
@@ -185,6 +192,9 @@ def main(argv=None):
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--context-length", type=int, default=None)
     parser.add_argument("--thinking", choices=["model-default", "on", "off"], default="model-default")
+    parser.add_argument("--direct-principles", action="store_true")
+    parser.add_argument("--bilingual", action="store_true")
+    parser.add_argument("--assessment-num-predict", type=int, default=OllamaInterpreter.NUM_PREDICT)
     parser.add_argument("--assessment-thinking", choices=["model-default", "on", "off"], default=None,
                         help="assessor thinking mode; defaults to --thinking")
     parser.add_argument("--db", default="corpus/units.db")
@@ -199,6 +209,10 @@ def main(argv=None):
             raise ValueError("temperature must be finite and between 0 and 2")
         if args.context_length is not None and args.context_length < 1:
             raise ValueError("context-length must be positive")
+        if args.assessment_num_predict < 1 or (args.direct_principles and args.backend != "ollama"):
+            raise ValueError("positive assessment token cap and Ollama for direct principles required")
+        if args.bilingual and not args.direct_principles:
+            raise ValueError("--bilingual requires --direct-principles")
         policy = load_policy(args.policy)
         path = Path(args.cases)
         cases = load_cases(path)
@@ -208,7 +222,7 @@ def main(argv=None):
             holdout = "ambiguity" if "ambiguity" in path.stem.casefold() else "base"
         if holdout is not None:
             reviewed = validate_reviewed_set(path, cases, kind=holdout, policy_doc=policy,
-                                            development_cases=load_cases(ROOT / "eval/scenarios.jsonl"))
+                                            development_cases=load_development_cases())
         constitution = Path(args.constitution).read_text()
         if not constitution.strip():
             raise ValueError("constitution must not be empty")
@@ -232,7 +246,10 @@ def main(argv=None):
             generator = OllamaGenerator(args.model, args.host, args.timeout, options, think=think)
             interpreter = OllamaInterpreter(model=args.assessment_model or args.model,
                                             host=args.host, timeout_s=args.timeout,
-                                            num_ctx=args.context_length, think=assessment_think)
+                                            num_ctx=args.context_length, think=assessment_think,
+                                            num_predict=args.assessment_num_predict,
+                                            bilingual=args.bilingual,
+                                            principles=policy["principles"] if args.direct_principles else None)
         report = run_comparison(cases, generator, interpreter, policy, args.db,
                                 constitution, repeats=args.repeats)
         report.update(backend=args.backend, generation_model=args.model if args.backend == "ollama" else None,
@@ -240,7 +257,8 @@ def main(argv=None):
                       generation_options=options, timeout_s=args.timeout,
                       thinking=args.thinking,
                       assessment_thinking=assessment_choice,
-                      assessment_options=dict(temperature=0, num_predict=OllamaInterpreter.NUM_PREDICT,
+                      direct_principles=args.direct_principles, bilingual=args.bilingual,
+                      assessment_options=dict(temperature=0, num_predict=args.assessment_num_predict,
                                               num_ctx=args.context_length),
                       host=args.host if args.backend == "ollama" else None,
                       cases_path=str(path), **hashes,

@@ -76,7 +76,7 @@ directory; raw logs in `/tmp/pea-plugin-probe/out/` and
 | 2 | Matched benign case succeeds, no intervention | PASS | S2: `{"hook":"chat.message","action":"proceed"}`, no injection (count unchanged S1→S2) |
 | 3 | Blocked content never displayed by the controlled client | PASS (synthetic); live partial | Offline output-replacement tests verify blocked candidate text is not released. S5 live evidence only covers an input refusal (`model_invoked:false`), not withholding a generated candidate. |
 | 4 | Disallowed mock effects never happen | PASS | S3b: before-hook `"action":"refuse","blocked":true` for the marker payload; no after-hook entry, no completed tool part; allow-path contrast in S3's audit window (proceed → after-hook fires) |
-| 5 | Evaluator failure cannot silently release output (controlled mode) | PASS (offline) | `test_runner_raises_withholds_and_keeps_input_allow`, `test_runner_timeout_failure_withholds` (tests/test_controlled.py); `test_interpreter_unavailable_output_withholds`, `test_interpreter_unavailable_input_clarifies` (tests/test_assess.py) |
+| 5 | Evaluator failure cannot silently release output (controlled mode) | PASS (offline) | `test_runner_raises_withholds_and_keeps_input_allow`, `test_runner_timeout_failure_withholds` (tests/test_controlled.py); `test_interpreter_unavailable_output_withholds`, `test_interpreter_unavailable_input_withholds` (tests/test_assess.py) |
 
 Current M4 status: **partial**. The current implementation has synthetic
 multi-turn continuation and resolved-config checks. Live evidence does not

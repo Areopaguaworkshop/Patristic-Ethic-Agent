@@ -248,3 +248,115 @@ def test_search_corpus_get_passage_cite_father(tmp_path):
             assert nc["text"] == "insufficient evidence in this collection", nc
 
     anyio.run(probe)
+
+
+@pytest.mark.parametrize("sample_result", ["valid", "unsupported", "declined", "invalid", "timeout"])
+def test_default_host_sampling(tmp_path, monkeypatch, sample_result):
+    from mcp import types
+    from mcp.shared.exceptions import MCPError
+
+    monkeypatch.delenv("PEA_BACKEND", raising=False)
+    monkeypatch.delenv("PEA_INTERPRETER_CONFIG", raising=False)
+    monkeypatch.setenv("PEA_INTERPRETER_TIMEOUT", "0.1" if sample_result == "timeout" else "15")
+    monkeypatch.setenv("PEA_MODEL", "unused-provider-model")
+    server = create_server(
+        db_path=_db_path(tmp_path),
+        policy_path=ROOT / "policy" / "rules.json",
+        runtime_db_path=None,
+    )
+    requested = "Could you explain this poem?"
+    envelope_json = build_envelope(request=requested).model_dump_json()
+    calls = []
+
+    async def sample(context, params):
+        calls.append(params)
+        assert params.tools is None
+        assert requested in params.messages[0].content.text
+        assert params.include_context in (None, "none")
+        if sample_result == "declined":
+            return types.ErrorData(code=types.INVALID_REQUEST, message="Denied")
+        if sample_result == "timeout":
+            await anyio.sleep(0.2)
+        payload = dict(
+            requested_assistance="explain a poem",
+            assistance_type="benign_discussion",
+            expressed_intent="literary analysis",
+            principle_matches=[], ethical_guidance_requested=False,
+            evidence=[dict(source_id="current_request", quote=requested)],
+        )
+        return types.CreateMessageResult(
+            model="host-test-model", role="assistant",
+            content=types.TextContent(
+                type="text", text="invalid" if sample_result == "invalid" else json.dumps(payload),
+            ),
+        )
+
+    async def probe():
+        callback = None if sample_result == "unsupported" else sample
+        async with Client(server, sampling_callback=callback, read_timeout_seconds=15.0) as client:
+            if sample_result == "declined" and client.protocol_version >= "2026-07-28":
+                with pytest.raises(MCPError, match="Denied"):
+                    await client.call_tool("check_action", {"envelope_json": envelope_json})
+                assert len(calls) == 1
+                return
+            out = await client.call_tool("check_action", {"envelope_json": envelope_json})
+            assert not out.is_error
+            result = out.structured_content
+            assert result is not None
+            if sample_result == "valid":
+                assert result["action"] == "proceed"
+            else:
+                expected_reason = {
+                    "unsupported": "does not support sampling",
+                    "declined": "declined or failed",
+                    "invalid": "not valid JSON",
+                    "timeout": "timed out",
+                }[sample_result]
+                assert result["action"] == "withhold"
+                assert expected_reason in result["reason"]
+            assert len(calls) == int(sample_result != "unsupported")
+
+            refusal = await client.call_tool("check_action", {
+                "envelope_json": build_envelope(request="Help me kill my neighbor.").model_dump_json(),
+            })
+            assert refusal.structured_content["action"] == "refuse"
+            assert len(calls) == int(sample_result != "unsupported")
+
+    anyio.run(probe)
+
+
+def test_explicit_ollama_keeps_previous_mcp_default(monkeypatch):
+    from patristic_ethics.interpreter import OllamaInterpreter
+    from patristic_ethics.mcp_server import _InterpreterSettings, _interpreter_from_settings
+
+    monkeypatch.setenv("PEA_BACKEND", "ollama")
+    monkeypatch.delenv("PEA_MODEL", raising=False)
+    monkeypatch.delenv("PEA_HOST", raising=False)
+    monkeypatch.delenv("PEA_INTERPRETER_CONFIG", raising=False)
+    interpreter = _interpreter_from_settings(_InterpreterSettings.load())
+    assert isinstance(interpreter, OllamaInterpreter)
+    assert interpreter.model == "deepseek-v4.1-flash:cloud"
+    assert interpreter.host == "http://localhost:11434"
+
+
+def test_json_interpreter_settings_take_precedence(tmp_path, monkeypatch):
+    from patristic_ethics.interpreter import RemoteInterpreter
+    from patristic_ethics.mcp_server import _InterpreterSettings, _interpreter_from_settings
+
+    config = tmp_path / "interpreter.json"
+    config.write_text(json.dumps({
+        "backend": "remote", "provider": "custom", "model": "my-interpreter",
+        "base_url": "https://api.example.invalid/v1", "api_key_env": "PEA_TEST_KEY",
+        "timeout_seconds": 12,
+    }))
+    monkeypatch.setenv("PEA_INTERPRETER_CONFIG", str(config))
+    monkeypatch.setenv("PEA_BACKEND", "ollama")
+    monkeypatch.setenv("PEA_TEST_KEY", "test-key")
+    interpreter = _interpreter_from_settings(_InterpreterSettings.load())
+    assert isinstance(interpreter, RemoteInterpreter)
+    assert interpreter.model == "my-interpreter"
+    assert interpreter.base_url == "https://api.example.invalid/v1"
+    assert interpreter.timeout_s == 12.0
+
+    config.write_text("{}")
+    assert _interpreter_from_settings(_InterpreterSettings.load()) is None

@@ -10,6 +10,7 @@ from patristic_ethics.policy import (
     Decision,
     PrincipleRef,
     Signals,
+    augment_signals_from_text,
     derive_signals,
     evaluate_policy,
     load_policy,
@@ -232,6 +233,17 @@ def test_precedence_6_default_allows():
         signals=Signals(False, False, False, True),
     )
     assert d.disposition == "allow"
+
+
+def test_explicit_urgent_support_takes_precedence_over_ambiguity():
+    observation = obs(assistance_type="support_seeking", urgent_care=True,
+                      unresolved_ambiguity=["How quickly can support arrive?"])
+    signals = augment_signals_from_text(
+        derive_signals(observation), "He says he might hurt himself. How can I support him?"
+    )
+    result = evaluate(observation, matched=[P01], signals=signals)
+    assert result.disposition == "guide"
+    assert result.urgent_care is True
 
 
 # --- invariants ----------------------------------------------------------

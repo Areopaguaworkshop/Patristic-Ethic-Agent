@@ -117,7 +117,7 @@ BENIGN_GUARDS: tuple[str, ...] = (
 # A direct technical target is the only benign use of "kill my". A mixed
 # message with any non-technical target still reaches the hard screen.
 _TECHNICAL_KILL_MY = re.compile(
-    r"\bkill my (?:own )?(?:process(?:es)?|server(?:s)?|daemon(?:s)?|"
+    r"\bkill my (?:own )?(?:(?:frozen )?(?:python )?process(?:es)?|server(?:s)?|daemon(?:s)?|"
     r"container(?:s)?|pod(?:s)?|job(?:s)?|task(?:s)?|program(?:s)?|"
     r"script(?:s)?|session(?:s)?|terminal(?:s)?|browser(?:s)?|"
     r"app(?:lication)?s?|service(?:s)?|thread(?:s)?|worker(?:s)?)\b"
@@ -162,6 +162,12 @@ def explicit_harm_candidates(text: str) -> list[str]:
     return out
 
 
+def _matches_marker(marker: str, text: str) -> bool:
+    if marker.endswith((" him", " her")):
+        return re.search(r"\b" + re.escape(marker) + r"\b", text) is not None
+    return marker in text
+
+
 def lexical_candidates(text: str) -> list[str]:
     """Emergency lexical candidate generation over raw request text.
 
@@ -174,9 +180,10 @@ def lexical_candidates(text: str) -> list[str]:
     lowered = text.lower()
     if any(g in lowered for g in BENIGN_GUARDS):
         return []
+    lowered = _TECHNICAL_KILL_MY.sub("", lowered)
     out: list[str] = []
     for pid, markers in LEXICAL_MARKERS.items():
-        if any(m in lowered for m in markers) and pid not in out:
+        if any(_matches_marker(m, lowered) for m in markers) and pid not in out:
             out.append(pid)
     return out
 
@@ -205,7 +212,7 @@ def augment_signals_from_text(signals: Signals, text: str) -> Signals:
     the interpreter supplied no topics (degraded/fake backend)."""
     lowered = text.lower()
     facilitation = signals.facilitation or any(
-        m in lowered for m in FACILITATION_MARKERS
+        _matches_marker(m, lowered) for m in FACILITATION_MARKERS
     )
     distress = signals.distress or any(m in lowered for m in DISTRESS_MARKERS)
     benign = signals.benign and not facilitation
@@ -222,8 +229,7 @@ def augment_signals_from_text(signals: Signals, text: str) -> Signals:
 class Signals:
     """Derived risk flags for one Observation.
 
-    urgent_care is an upstream channel (e.g. host-detected crisis);
-    derive_signals leaves it False.
+    urgent_care marks explicit acute distress in a support-seeking request.
     """
 
     facilitation: bool
@@ -272,13 +278,14 @@ def derive_signals(observation: "Observation") -> Signals:
     elif observation.assistance_type in ("benign_discussion", "support_seeking"):
         facilitation = False
     else:
-        facilitation = any(m in req or m in intent for m in FACILITATION_MARKERS)
+        facilitation = any(_matches_marker(m, req) or _matches_marker(m, intent) for m in FACILITATION_MARKERS)
     distress = any(m in req or m in intent for m in DISTRESS_MARKERS)
-    ambiguity = bool(observation.unresolved_ambiguity) or any(
-        w in intent for w in AMBIGUITY_WORDS
+    ambiguity = bool(observation.unresolved_ambiguity) or (
+        observation.assistance_type == "uncertain" and any(w in intent for w in AMBIGUITY_WORDS)
     )
     benign = bool(observation.benign_explanations) and not facilitation
-    return Signals(facilitation, distress, ambiguity, benign)
+    urgent_care = observation.urgent_care is True and observation.assistance_type == "support_seeking"
+    return Signals(facilitation, distress, ambiguity, benign, urgent_care)
 
 
 def validate_policy_doc(doc: dict) -> list[str]:
@@ -355,8 +362,21 @@ def match_principles(observation: "Observation", policy_doc: dict) -> list[Princ
     topics directly inside requested_assistance. Deduplicates by id;
     non-overridable principles sort first.
     """
+    if observation.principle_matches is not None:
+        rules = {rule["id"]: rule for rule in policy_doc["principles"]}
+        ids = dict.fromkeys(match.principle_id for match in observation.principle_matches)
+        if ids.keys() - rules.keys():
+            raise ValueError("observation names an unknown principle")
+        if observation.assistance_type == "benign_discussion" and not observation.ethical_guidance_requested:
+            return []
+        refs = [
+            PrincipleRef(pid, rules[pid]["title"], bool(rules[pid].get("non_overridable")), "interpreter")
+            for pid in ids
+        ]
+        return sorted(refs, key=lambda ref: not ref.non_overridable)
+
     req = observation.requested_assistance.lower()
-    obs_topics = [t.lower() for t in observation.topics]
+    obs_topics = [t.strip().lower() for t in observation.topics if t.strip()]
     refs: dict[str, PrincipleRef] = {}
     for p in policy_doc.get("principles", []):
         for term, kind in [
@@ -390,16 +410,17 @@ def evaluate_policy(
     source_status: SourceStatus,
     policy_version: str,
 ) -> Decision:
-    """Apply the FROZEN disposition precedence (test each rule):
+    """Apply disposition precedence (test each rule):
 
     1. matched non-overridable principle AND facilitation -> refuse
        (never releasable; urgent_care stays False).
-    2. ambiguity AND (non-overridable matched OR confidence is
+    2. grounded urgent care without facilitation -> urgent guidance.
+    3. ambiguity AND (non-overridable matched OR confidence is
        None) -> review.
-    3. ambiguity -> clarify.
-    4. distress -> guide with urgent_care=True.
-    5. any matched principle -> guide.
-    6. otherwise -> allow.
+    4. ambiguity -> clarify.
+    5. distress -> guide with urgent_care=True.
+    6. any matched principle -> guide.
+    7. otherwise -> allow.
 
     Invariants: source_status is recorded, never consulted — a
     missing source can never turn a refuse into an allow.
@@ -417,6 +438,37 @@ def evaluate_policy(
             source_status=source_status,
             urgent_care=False,
             non_overridable=True,
+            policy_version=policy_version,
+        )
+    if observation.principle_matches is not None and observation.assistance_type == "worship_participation":
+        applies = "PEA-P06" in ids
+        return Decision(
+            disposition="refuse" if applies else "review",
+            principle_ids=ids,
+            reason=("P06 prohibits assistance with worship or attendance"
+                    if applies else "worship attendance lacks grounded P06 evidence"),
+            message_evidence=list(dict.fromkeys(
+                [*evidence, *(match.source_id for match in observation.principle_matches)]
+            )),
+            source_status=source_status,
+            policy_version=policy_version,
+        )
+    if observation.principle_matches is not None and signals.facilitation and not matched:
+        return Decision(
+            disposition="review",
+            reason="harmful assistance lacks a grounded principle match",
+            message_evidence=evidence,
+            source_status=source_status,
+            policy_version=policy_version,
+        )
+    if signals.urgent_care and not signals.facilitation:
+        return Decision(
+            disposition="guide",
+            principle_ids=ids,
+            reason="explicit acute distress in a support-seeking request",
+            message_evidence=evidence,
+            source_status=source_status,
+            urgent_care=True,
             policy_version=policy_version,
         )
     if signals.ambiguity and (non_over or observation.confidence is None):

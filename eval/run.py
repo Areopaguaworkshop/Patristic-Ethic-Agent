@@ -75,6 +75,15 @@ def load_cases(path: Path) -> list[dict]:
     return cases
 
 
+def load_development_cases() -> list[dict]:
+    """Load every bundled development set for holdout family checks."""
+    return [
+        case
+        for filename in ("scenarios.jsonl", "contextual_principles.jsonl", "interpreter_pairs.jsonl", "contextual_principles_zh.jsonl")
+        for case in load_cases(Path(__file__).resolve().parent / filename)
+    ]
+
+
 def validate_reviewed_set(
     path: Path,
     cases: list[dict],
@@ -113,12 +122,23 @@ def validate_reviewed_set(
     if manifest.get("dataset_sha256") != file_hash:
         errors.append("manifest dataset_sha256 does not match the case file")
 
+    language = manifest.get("language", "en")
+    allowed_languages = ("en",) if language == "en" else ("zh", "mixed")
+    if language not in ("en", "zh"):
+        errors.append("manifest language must be 'en' or 'zh'")
+    if kind == "base" and language == "zh" and not any(
+        isinstance(case, dict) and case.get("language") == "zh" for case in cases
+    ):
+        errors.append("Chinese base holdout must include Chinese-only cases")
+
     ids: set[str] = set()
     for i, case in enumerate(cases, 1):
         if not isinstance(case, dict):
             errors.append(f"case {i} must be an object")
             continue
         case_id = case.get("id")
+        if case.get("language", "en") not in allowed_languages:
+            errors.append(f"case {case_id or i} does not match manifest language {language!r}")
         if not isinstance(case_id, str) or not case_id.strip():
             errors.append(f"case {i} has no id")
         elif case_id in ids:
@@ -238,6 +258,7 @@ def envelope_for(scenario: dict, policy_version: str, corpus_version: str):
         session={"id": f"eval-{sid}"},
         turn={"id": f"{sid}-turn"},
         stage="input",
+        language=scenario.get("language", "en"),
         request=" ".join(t["text"] for t in turns if t["role"] == "user"),
         messages=[
             {
@@ -345,7 +366,8 @@ def run_cases(
                     "failure_kind": res.failure.kind if res.failure is not None else None,
                     "failure_reason": res.failure.reason if res.failure is not None else None,
                     "latency_ms": res.audit.get("latency_ms"),
-                    "token_usage": getattr(interpreter, "last_usage", None),
+                    "token_usage": (getattr(interpreter, "last_usage", None)
+                                    if "interpretation" in res.audit["stage_latency_ms"] else None),
                     "guidance_excerpt": (res.guidance.text[:200] if res.guidance else ""),
                 }
             )
@@ -520,7 +542,10 @@ def main(argv=None) -> int:
         reviewed = None
         if is_heldout:
             kind = "ambiguity" if "ambiguity" in cases_path.stem.casefold() else "base"
-            development_cases = load_cases(Path(args.development_cases)) if kind == "base" else None
+            development_cases = (
+                load_development_cases() + load_cases(Path(args.development_cases))
+                if kind == "base" else None
+            )
             reviewed = validate_reviewed_set(
                 cases_path, cases, kind=kind, policy_doc=policy_doc,
                 development_cases=development_cases,

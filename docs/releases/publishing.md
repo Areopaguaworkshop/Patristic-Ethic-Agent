@@ -69,8 +69,8 @@ uv publish "dist/patristic_ethics-${pea_version}-py3-none-any.whl" \
 
 Alternatively, use the configured trusted publisher or `twine upload`.
 
-Order matters: `npx pea-mcp` resolves the Python package through `uvx --from
-patristic-ethics`, so PyPI must be live first.
+Publish the matching Python version before the npm launcher. The 0.0.3 launcher
+requests `patristic-ethics==0.0.3` through `uvx`.
 
 ## Publish npm second
 

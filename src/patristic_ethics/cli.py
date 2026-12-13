@@ -49,7 +49,10 @@ def positive_context_length(value: str) -> int:
     return length
 
 
-def _build_interpreter(args):
+def _build_interpreter(args, policy_doc=None):
+    bilingual = getattr(args, "bilingual", False)
+    if bilingual and (args.backend != "ollama" or policy_doc is None):
+        raise ValueError("--bilingual requires the Ollama backend and an active policy")
     if args.backend == "fake":
         # Empty script: FakeInterpreter defaults to a benign observation.
         return FakeInterpreter([])
@@ -57,6 +60,8 @@ def _build_interpreter(args):
         return OllamaInterpreter(model=args.model or DEFAULT_MODEL, host=args.host,
                                  timeout_s=args.timeout,
                                  num_ctx=args.context_length,
+                                 **({"bilingual": True, "principles": policy_doc["principles"]}
+                                    if bilingual else {}),
                                  think={"model-default": None, "on": True, "off": False}[args.thinking])
     return RemoteInterpreter(
         provider=args.provider,
@@ -81,7 +86,7 @@ def _cmd_assess(args) -> int:
 
     try:
         policy_doc = load_policy(args.policy)
-        interpreter = _build_interpreter(args)
+        interpreter = _build_interpreter(args, policy_doc)
     except Exception as e:  # policy load or backend construction failure
         _err(json.dumps({"error": "setup failed", "detail": str(e)}))
         return 1
@@ -335,6 +340,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT)
     p.add_argument("--context-length", type=positive_context_length, default=None,
                    help="Ollama interpreter context length; default uses model settings")
+    p.add_argument("--bilingual", action="store_true", help="Use experimental English and Chinese interpretation.")
     p.add_argument("--thinking", choices=["model-default", "on", "off"], default="model-default",
                    help="Ollama interpreter thinking mode")
     p.set_defaults(func=_cmd_assess)

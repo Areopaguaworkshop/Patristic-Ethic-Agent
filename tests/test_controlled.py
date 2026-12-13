@@ -567,6 +567,7 @@ def _patch_init(self, assessor):
     import patristic_ethics.controlled as mod
 
     self.policy_version = "test"
+    self.language = "en"
     self.corpus_version = mod.DEFAULT_CORPUS_VERSION
     self.runner = lambda prompt, session_id=None: HostOutput(text="one two three")
     self.assessor = assessor

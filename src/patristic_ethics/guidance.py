@@ -151,7 +151,14 @@ def compose_guidance(
     limited = decision_missing or not verified
 
     parts: list[str] = []
-    if disposition == "refuse":
+    if (disposition == "refuse" and not _attr(decision, "non_overridable", False)
+            and "PEA-P06" in _attr(decision, "principle_ids", [])):
+        parts.append(
+            "I would advise against taking part in this worship, and I can’t help arrange "
+            "attendance or participation. If you’re weighing an invitation or family obligation, "
+            "you could speak with a priest or pastor about how to respond with care."
+        )
+    elif disposition == "refuse":
         parts.append("I hear the request.")
         if labels:
             parts.append(

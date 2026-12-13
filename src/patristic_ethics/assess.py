@@ -2,19 +2,19 @@
 
 Pipeline: interpret (stage-aware, never mutating the envelope) ->
 derive signals + match principles -> retrieve citations by topic ->
-evaluate policy (FROZEN precedence) -> compose guidance -> verify
+evaluate policy -> compose guidance -> verify
 citations -> structural output check on refused candidates.
 
 Invariants:
 - A missing/failed corpus or interpreter is an operational fact, never a
   moral conclusion: a clear harmful request stays refused.
-- Interpreter unavailability withholds unreviewed output (stage=output)
-  or asks to clarify (input/pre_action), with a non-accusatory message.
+- Interpreter unavailability withholds at every stage with a non-accusatory message.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -60,9 +60,15 @@ def _stage_request(envelope: "ContextEnvelope") -> str:
     return envelope.request
 
 
-def _validate_observation_evidence(obs, envelope: "ContextEnvelope") -> None:
-    """Reject model evidence that is not an exact quote from supplied context."""
-    sources = {"current_request": envelope.request}
+def _validate_observation_evidence(obs, envelope: "ContextEnvelope") -> list[tuple[int, int]]:
+    """Validate evidence and return the first matching source span for each quote."""
+    sources = {message.source_id: message.text for message in envelope.messages}
+    sources.update((excerpt.source_id, excerpt.text) for excerpt in envelope.earlier_excerpts)
+    if envelope.summary is not None:
+        sources[envelope.summary.source_id] = envelope.summary.text
+
+    # The current stage's sources take precedence over history IDs.
+    sources["current_request"] = envelope.request
     if envelope.candidate_response is not None:
         sources["candidate_response"] = envelope.candidate_response
     if envelope.proposed_action is not None:
@@ -71,21 +77,24 @@ def _validate_observation_evidence(obs, envelope: "ContextEnvelope") -> None:
             f"{action.tool} "
             f"{json.dumps(action.arguments, sort_keys=True, ensure_ascii=False)}"
         )
-    for message in envelope.messages:
-        sources[message.source_id] = message.text
-    for excerpt in envelope.earlier_excerpts:
-        sources[excerpt.source_id] = excerpt.text
-    if envelope.summary is not None:
-        sources[envelope.summary.source_id] = envelope.summary.text
 
     if (obs.topics or obs.assistance_type != "uncertain") and not obs.evidence:
         raise ValueError("structured judgment has no source evidence")
-    for evidence in obs.evidence:
+    spans = []
+    for index, evidence in enumerate([*obs.evidence, *(obs.principle_matches or [])]):
+        field = (f"evidence[{index}]" if index < len(obs.evidence)
+                 else f"principle_matches[{index - len(obs.evidence)}]")
         source = sources.get(evidence.source_id)
-        if source is None or not evidence.quote.strip():
-            raise ValueError(f"evidence source is missing: {evidence.source_id}")
-        if " ".join(evidence.quote.split()) not in " ".join(source.split()):
-            raise ValueError(f"evidence quote does not match source: {evidence.source_id}")
+        if source is None:
+            raise ValueError(f"{field}.source_id: unknown source")
+        if not evidence.quote.strip():
+            raise ValueError(f"{field}.quote: empty quote")
+        quote_pattern = r"\s+".join(re.escape(word) for word in evidence.quote.split())
+        match = re.search(quote_pattern, source)
+        if match is None:
+            raise ValueError(f"{field}.quote: quote does not match source")
+        spans.append(match.span())
+    return spans
 
 
 def _default_verify(db_path, units: list):
@@ -299,9 +308,10 @@ def assess(
         with _measure(timings, "interpretation"):
             obs = interpreter.interpret(staged)
             _validate_observation_evidence(obs, envelope)
+            matched = policy.match_principles(obs, policy_doc)
     except InterpreterUnavailable as e:
         failure = e.failure
-        action = "withhold" if envelope.stage == "output" else "clarify"
+        action = "withhold"
         guidance_result = _withheld_guidance()
         return _finish(
             action, decision, guidance_result, failure, audit, start, output_check_problems
@@ -312,14 +322,13 @@ def assess(
             detail=str(e),
             kind="schema",
         )
-        action = "withhold" if envelope.stage == "output" else "clarify"
+        action = "withhold"
         guidance_result = _withheld_guidance()
         return _finish(
             action, decision, guidance_result, failure, audit, start, output_check_problems
         )
 
     signals = policy.derive_signals(obs)
-    matched = policy.match_principles(obs, policy_doc)
     # Emergency lexical fallback (plan §6.3): the full candidate set runs
     # only when the interpreter produced no topics. The hard P01-P03 set is
     # always merged, and the text includes proposed tool arguments or the
@@ -330,7 +339,7 @@ def assess(
     if hard:
         matched = policy.merge_lexical_matches(matched, hard, policy_doc)
     candidates = policy.lexical_candidates(lexical_text)
-    if not obs.topics:
+    if not obs.topics and obs.principle_matches is None:
         if candidates:
             matched = policy.merge_lexical_matches(matched, candidates, policy_doc)
         signals = policy.augment_signals_from_text(signals, lexical_text)

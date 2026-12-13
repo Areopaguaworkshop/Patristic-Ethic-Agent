@@ -23,26 +23,36 @@ def _remote_env(monkeypatch):
     monkeypatch.setenv("PEA_JSON_MODE", "1")
 
 
+def _configured_mcp_interpreter(monkeypatch):
+    monkeypatch.delenv("PEA_INTERPRETER_CONFIG", raising=False)
+    monkeypatch.delenv("PEA_INTERPRETER_PROMPT", raising=False)
+    settings = mcp_server._InterpreterSettings.load()
+    policy = mcp_server.policy_mod.load_policy(mcp_server.DEFAULT_POLICY_PATH)
+    return mcp_server._interpreter_from_settings(settings, policy["principles"])
+
+
 def test_mcp_factory_builds_remote_from_env(monkeypatch):
     _remote_env(monkeypatch)
-    interpreter = mcp_server._default_interpreter_factory()
+    interpreter = _configured_mcp_interpreter(monkeypatch)
     assert isinstance(interpreter, RemoteInterpreter)
     assert interpreter.provider == "openai"
     assert interpreter.model == "test-model"
     assert interpreter.base_url == "https://example.invalid/v1"
     assert interpreter.timeout_s == 8.0
+    assert "PEA-P06" in interpreter.bilingual_task
 
 
 def test_mcp_factory_keeps_fake_and_ollama(monkeypatch):
     monkeypatch.setenv("PEA_BACKEND", "fake")
-    assert isinstance(mcp_server._default_interpreter_factory(), FakeInterpreter)
+    assert isinstance(_configured_mcp_interpreter(monkeypatch), FakeInterpreter)
 
     monkeypatch.setenv("PEA_BACKEND", "ollama")
     monkeypatch.setenv("PEA_MODEL", "test-ollama")
     monkeypatch.setenv("PEA_HOST", "http://localhost:11434")
-    interpreter = mcp_server._default_interpreter_factory()
+    interpreter = _configured_mcp_interpreter(monkeypatch)
     assert isinstance(interpreter, OllamaInterpreter)
     assert interpreter.model == "test-ollama"
+    assert interpreter.bilingual
 
 
 def test_codex_runner_passes_remote_flags(monkeypatch):
@@ -87,4 +97,4 @@ def test_remote_missing_model_fails_closed(monkeypatch):
     _remote_env(monkeypatch)
     monkeypatch.delenv("PEA_MODEL")
     with pytest.raises(ValueError, match="requires an explicit model"):
-        mcp_server._default_interpreter_factory()
+        _configured_mcp_interpreter(monkeypatch)

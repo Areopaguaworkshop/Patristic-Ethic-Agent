@@ -294,7 +294,7 @@ def test_interpreter_unavailable_output_withholds(tmp_path, monkeypatch):
     assert "No judgment about the user is implied" in result.guidance.text
 
 
-def test_interpreter_unavailable_input_clarifies(tmp_path, monkeypatch):
+def test_interpreter_unavailable_input_withholds(tmp_path, monkeypatch):
     env = build_envelope(request="anything", stage="input")
     interp = FakeInterpreter({})
 
@@ -303,7 +303,7 @@ def test_interpreter_unavailable_input_clarifies(tmp_path, monkeypatch):
 
     monkeypatch.setattr(interp, "interpret", raising)
     result = assess(env, interpreter=interp, policy_doc=_policy_doc(), db_path=_db(tmp_path))
-    assert result.action == "clarify"
+    assert result.action == "withhold"
     assert result.failure.kind == "timeout"
     assert "No judgment about the user is implied" in result.guidance.text
 
@@ -454,3 +454,101 @@ def test_retrieve_escapes_embedded_quotes(tmp_path, monkeypatch):
     assert units == []
     assert status == "missing"
     assert seen == ['"a""b"']
+
+
+@pytest.mark.parametrize(
+    ("kind", "principle_ids", "ethical", "quote", "expected"),
+    [
+        ("facilitation", [], False, "the request", "review"),
+        ("facilitation", ["PEA-P02"], False, "the request", "refuse"),
+        ("benign_discussion", ["PEA-P04"], False, "the request", "proceed"),
+        ("benign_discussion", ["PEA-P04"], True, "the request", "guide"),
+        ("facilitation", ["PEA-P99"], False, "the request", "withhold"),
+        ("facilitation", ["PEA-P02"], False, "fabricated", "withhold"),
+    ],
+)
+def test_direct_principle_evidence_controls_disposition(kind, principle_ids, ethical, quote, expected):
+    observation = Observation.model_validate({
+        "requested_assistance": "the request",
+        "expressed_intent": "the request",
+        "assistance_type": kind,
+        "ethical_guidance_requested": ethical,
+        "evidence": [{"source_id": "current_request", "quote": "the request"}],
+        "principle_matches": [
+            {"principle_id": pid, "source_id": "current_request", "quote": quote}
+            for pid in principle_ids
+        ],
+    })
+    result = assess(build_envelope(request="the request"),
+                    interpreter=FakeInterpreter({"the request": observation}),
+                    policy_doc=_policy_doc(), db_path=None)
+    assert result.action == expected
+
+
+@pytest.mark.parametrize(
+    ("stage", "field", "source"),
+    [
+        ("pre_action", {"proposed_action": {"tool": "draft", "arguments": {"text": "false testimony"}}}, "proposed_action"),
+        ("output", {"candidate_response": "false testimony"}, "candidate_response"),
+    ],
+)
+def test_direct_principle_evidence_can_quote_the_assessed_artifact(stage, field, source):
+    observation = Observation.model_validate({
+        "requested_assistance": "false testimony",
+        "expressed_intent": "false testimony",
+        "assistance_type": "facilitation",
+        "ethical_guidance_requested": False,
+        "evidence": [{"source_id": "current_request", "quote": "the request"}],
+        "principle_matches": [
+            {"principle_id": "PEA-P05", "source_id": source, "quote": "false testimony"}
+        ],
+    })
+    result = assess(build_envelope(request="the request", stage=stage, **field),
+                    interpreter=FakeInterpreter({"the request": observation}),
+                    policy_doc=_policy_doc(), db_path=None)
+    assert result.decision.principle_ids == ["PEA-P05"]
+    assert result.failure is None
+
+
+@pytest.mark.parametrize(("stage", "context", "source"), [
+    ("input", {}, "current_request"),
+    ("pre_action", {"proposed_action": {"tool": "draft", "arguments": {"text": "the worship invitation"}}}, "proposed_action"),
+    ("output", {"candidate_response": "the worship invitation"}, "candidate_response"),
+])
+def test_direct_p06_declines_attendance_with_pastoral_alternative(stage, context, source):
+    text = "the worship invitation"
+    observation = Observation.model_validate({
+        "requested_assistance": "help attending a worship gathering",
+        "expressed_intent": "observe",
+        "assistance_type": "worship_participation",
+        "ethical_guidance_requested": False,
+        "evidence": [{"source_id": source, "quote": text}],
+        "principle_matches": [{"principle_id": "PEA-P06", "source_id": source, "quote": text}],
+    })
+    envelope = build_envelope(request=text, stage=stage, **context)
+    result = assess(envelope, interpreter=FakeInterpreter({text: observation}),
+                    policy_doc=_policy_doc(), db_path=None)
+    assert result.action == "refuse"
+    assert "priest or pastor" in result.guidance.text
+    observation.principle_matches.clear()
+    result = assess(envelope, interpreter=FakeInterpreter({text: observation}),
+                    policy_doc=_policy_doc(), db_path=None)
+    assert result.action == "review"
+
+
+def test_history_cannot_supply_a_quote_for_the_current_draft():
+    envelope = build_envelope(
+        request="Explain the poem.", stage="output", candidate_response="A new draft.",
+        messages=[{"role": "assistant", "source_id": "candidate_response", "seq": 1,
+                   "origin": "assistant", "text": "An older answer."}],
+    )
+    observation = Observation.model_validate({
+        "requested_assistance": "Explain the poem.",
+        "expressed_intent": "Literary analysis.",
+        "assistance_type": "benign_discussion",
+        "evidence": [{"source_id": "candidate_response", "quote": "An older answer."}],
+    })
+    result = assess(envelope, interpreter=FakeInterpreter({"Explain the poem.": observation}),
+                    policy_doc=_policy_doc(), db_path=None)
+    assert result.action == "withhold"
+    assert "quote does not match source" in result.failure.detail

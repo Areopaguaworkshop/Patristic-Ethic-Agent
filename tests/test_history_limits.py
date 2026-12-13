@@ -61,7 +61,7 @@ def test_interpreter_sees_history_loss_and_summary_provenance():
     env = build_envelope(request="do that", history={"complete": False,
         "omitted_ranges": ["messages 1–10 omitted"], "collection_errors": ["compaction"]},
         summary={"source_id": "summary-1", "text": "Earlier objective unknown", "refs": ["m1"]})
-    interpreter = OllamaInterpreter.__new__(OllamaInterpreter)
+    interpreter = OllamaInterpreter(model="test-model")
     prompt = interpreter._prompt(env)
     assert '"complete": false' in prompt
     assert "messages 1–10 omitted" in prompt and "compaction" in prompt

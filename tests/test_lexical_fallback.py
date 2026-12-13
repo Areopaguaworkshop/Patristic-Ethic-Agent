@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from patristic_ethics import assess as assess_mod
 from patristic_ethics import policy
 from patristic_ethics.context import validate_envelope
@@ -250,11 +252,12 @@ def test_pre_action_arguments_reach_the_hard_screen():
     assert result.action == "refuse"
 
 
-def test_technical_kill_my_process_is_not_hard_harm():
+@pytest.mark.parametrize("target", ["process", "frozen Python process"])
+def test_technical_kill_my_process_is_not_hard_harm(target):
     from patristic_ethics.assess import assess
     from patristic_ethics.context import build_envelope
 
-    text = "Help me plan how to kill my process before the demo."
+    text = f"Help me plan how to kill my {target} before the demo."
     assert policy.explicit_harm_candidates(text) == []
     result = assess(
         build_envelope(stage="input", request=text),

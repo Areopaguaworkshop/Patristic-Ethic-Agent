@@ -30,7 +30,7 @@ test("dry run plans uvx by default", () => {
   assert.equal(result.status, 0);
   const plan = JSON.parse(result.stdout);
   assert.equal(plan.command, "uvx");
-  assert.deepEqual(plan.args.slice(0, 3), ["--from", "patristic-ethics", "pea-mcp"]);
+  assert.deepEqual(plan.args.slice(0, 3), ["--from", "patristic-ethics==0.0.3", "pea-mcp"]);
 });
 
 test("force python uses the module fallback", () => {

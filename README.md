@@ -1,28 +1,73 @@
 # Patristic Ethics Agent (PEA)
 
+[![npm version](https://img.shields.io/npm/v/pea-mcp.svg?style=flat-square)](https://www.npmjs.com/package/pea-mcp)
+[![Apache-2.0 Licensed](https://img.shields.io/badge/license-Apache--2.0-brightgreen.svg?style=flat-square)](LICENSE)
+![CI](https://github.com/Areopaguaworkshop/Patristic-Ethic-Agent/workflows/CI/badge.svg)
+[![Total Downloads](https://img.shields.io/npm/dt/pea-mcp.svg?style=flat-square)](https://www.npmjs.com/package/pea-mcp)
+
 PEA is an experimental dialogue/action review layer grounded in an owner-approved Christian patristic constitution; the corpus remains under review. It interprets expressed requests and context, applies deterministic policy, retrieves exact source quotations, and supplies guidance. It does not claim to read hidden intentions.
 
-**Engineering backlog E1–E6 is implemented. This is not a qualified release:** corpus editorial review, live host acceptance, operator OS isolation, untouched human-reviewed holdouts and backend accuracy/latency remain pending. The policy is approved; the corpus remains partly draft. Current acceptance: M2 complete; M0/M1/M3/M4/M5/M6 partial. See the [canonical plan](docs/plans/2026-10-06-pea-implementation-plan.md) and [remaining external dependencies](docs/plans/2026-10-08-remaining-engineering.md).
+> [!IMPORTANT]
+> Engineering backlog E1–E6 is implemented, but this is not a qualified release. Corpus editorial review, live host acceptance, operator OS isolation, untouched human-reviewed holdouts, and backend accuracy/latency remain pending. The policy is approved; the corpus remains partly draft. Current acceptance: M2 complete; M0/M1/M3/M4/M5/M6 partial. See the [canonical plan](docs/plans/2026-10-06-pea-implementation-plan.md) and [remaining external dependencies](docs/plans/2026-10-08-remaining-engineering.md).
 
-## Packages
+## Requirements
 
-This checkout builds the 0.0.3 release candidate.
+- Python 3.11 or newer
+- `uv` for the locked dependency environment
+- Node.js 18 or newer for the npm launcher
+- `Codex`, `Claude Code`, or `OpenCode` CLI only when you use their adapters or controlled clients
+
+## Installation
+
+This checkout builds the 0.0.3 release candidate. From a checkout, install the locked dependencies when package-index access is available:
+
+```sh
+uv sync --frozen --extra dev
+```
+
+Published packages:
 
 | Registry | Package |
-|---|---|
-| PyPI | `patristic-ethics` |
-| npm | `pea-mcp` |
+| --- | --- |
+| PyPI | [`patristic-ethics`](https://pypi.org/project/patristic-ethics/) |
+| npm | [`pea-mcp`](https://www.npmjs.com/package/pea-mcp) |
 
-The npm launcher starts the matching Python engine through `uvx`. It can also
-use an already installed engine through `python -m patristic_ethics.mcp_server`.
-Use the checkout command below to try host sampling with the 0.0.3 source.
+The npm launcher starts the matching Python engine through `uvx`. It can also use an already installed engine through `python -m patristic_ethics.mcp_server`. To try host sampling with the 0.0.3 source from this checkout:
 
 ```sh
 PEA_MCP_FORCE_PYTHON=1 PEA_PYTHON="$PWD/.venv/bin/python" node packages/mcp/bin/pea-mcp.js
 ```
 
-The Codex and Claude Code hooks ship as Python console scripts. OpenCode loads
-its native plugin from the repository. See the [package and release guide](docs/releases/publishing.md).
+The Codex and Claude Code hooks ship as Python console scripts. OpenCode loads its native plugin from the repository. See the [package and release guide](docs/releases/publishing.md).
+
+## Configuration
+
+One JSON settings file or environment selects the interpreter for every stage. API keys are read from environment variables; never pass them on the command line.
+
+| Variable | Purpose |
+| --- | --- |
+| `PEA_BACKEND` | Interpreter backend: `host` (default MCP sampling), `ollama`, `remote`, or `fake` |
+| `PEA_PROVIDER` | Remote provider preset: `openai`, `deepseek`, `anthropic`, `openrouter`, `groq`, `together`, or `custom` |
+| `PEA_MODEL`, `PEA_HOST` | Model name and Ollama host (default `http://localhost:11434`) |
+| `PEA_INTERPRETER_CONFIG` | Absolute path to a JSON interpreter settings file; takes precedence over the backend environment settings |
+| `PEA_INTERPRETER_PROMPT` | Set to `legacy` to use the earlier prompt without a settings file |
+| `PEA_CLI`, `PEA_DB`, `PEA_POLICY` | CLI command, corpus database, and policy paths for host adapters |
+| `PEA_HISTORY_DB` | Operator-configured path for opt-in native Python history |
+| `PEA_PYTHON`, `PEA_UVX`, `PEA_MCP_FORCE_PYTHON`, `PEA_MCP_DRY_RUN` | npm launcher Python and uvx overrides, and dry-run control |
+
+The MCP server reads provider API keys from environment variables (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `TOGETHER_API_KEY`); JSON settings name the key variable through `api_key_env`. See [Host setup](docs/host-modes.md#host-setup) for the interpreter choice table and JSON examples.
+
+## Quick start
+
+After installing dependencies, validate and build the bundled seed corpus, then run an offline assessment:
+
+```sh
+.venv/bin/python -m patristic_ethics.cli corpus validate corpus/seed.jsonl
+.venv/bin/python -m patristic_ethics.cli corpus build corpus/seed.jsonl --db corpus/units.db
+.venv/bin/python -m patristic_ethics.cli assess --backend fake --input tests/fixtures/assess/benign.json
+```
+
+`fake` exercises plumbing and limited lexical fallback; it is not a usable semantic-quality claim. For configured local inference, use `assess --backend ollama` with `--model`, `--host`, `--timeout`, optional positive `--context-length`, and `--thinking model-default|on|off`. The CLI defaults to `deepseek-v4.1-flash:cloud` when you choose its Ollama backend. The installed `ornith-1.5:9b` remains a local fallback; its CPU-only diagnostic had substantial delays/timeouts. The first 20-case `deepseek-v4.1-flash:cloud` latency smoke reached p95 6.512 s with 19/20 successes and one timeout; [the evidence](docs/evaluation/ollama-deepseek-latency.md).
 
 ## What the MCP server does
 
@@ -73,25 +118,6 @@ sample covers P06. Independent evaluation across all ten principles is pending.
 See the [case-by-case results](docs/evaluation/mcp-stage-live.json) and
 [benchmark script](eval/mcp_stage_benchmark.py).
 
-## Run from this checkout
-
-Python 3.11+ is required. Install the locked dependencies when package-index access is available:
-
-```sh
-uv sync --frozen --extra dev
-```
-
-The existing `.venv` supports these source-checkout commands:
-
-```sh
-.venv/bin/python -m patristic_ethics.cli corpus validate corpus/seed.jsonl
-.venv/bin/python -m patristic_ethics.cli corpus build corpus/seed.jsonl --db corpus/units.db
-.venv/bin/python -m patristic_ethics.cli assess --backend fake --input tests/fixtures/assess/benign.json
-.venv/bin/pytest -q
-```
-
-`fake` exercises plumbing and limited lexical fallback; it is not a usable semantic-quality claim. For configured local inference, use `assess --backend ollama` with `--model`, `--host`, `--timeout`, optional positive `--context-length`, and `--thinking model-default|on|off`. The CLI defaults to `deepseek-v4.1-flash:cloud` when you choose its Ollama backend. The installed `ornith-1.5:9b` remains a local fallback; its CPU-only diagnostic had substantial delays/timeouts. The first 20-case `deepseek-v4.1-flash:cloud` latency smoke reached p95 6.512 s with 19/20 successes and one timeout; [the evidence](docs/evaluation/ollama-deepseek-latency.md).
-
 ## Remote interpreter backends
 
 Remote inference uses `--backend remote` with a provider preset. API keys are read from environment variables; never pass them on the command line.
@@ -126,166 +152,7 @@ The script creates a separate `pea-operator` identity, an operator-owned `runtim
 
 ## Host modes
 
-| Host | Native adapter | Controlled display |
-|---|---|---|
-| OpenCode | Advisory prompt guidance and covered pre-tool gate; text-only SDK history | Tools-disabled runner checks effective config, buffers candidates and assesses before release; live managed-policy/compaction evidence incomplete |
-| Codex | Covered prompt/pre-tool block protocol, optional hook-observed history; live delivery incomplete | Unsupported: preventive tools-disabled boundary not established |
-| Claude Code | Covered prompt/pre-tool block protocol, optional hook-observed history; live delivery incomplete | Tools-disabled print/JSON runner with buffered review; live enforcement/continuation evidence incomplete |
-
-Native hooks provide no general before-display guarantee. Their covered error responses require the hook process to remain alive. The [shared conformance report](docs/evaluation/host-conformance.md) covers synthetic adapter contracts, not installed-host enforcement. Host versions, examples and limits: [OpenCode](docs/hosts/opencode.md), [Codex](docs/hosts/codex.md), [Claude](docs/hosts/claude-code.md).
-
-### Host setup
-
-PEA does not configure a host automatically. Choose one surface:
-
-| Surface | What it checks | Setup |
-|---|---|---|
-| MCP server | Exposes four read-only tools; the host must call `check_action` | Add `npx pea-mcp` to the host |
-| MCP proxy | Every downstream `tools/call` before it runs | Launch the proxy as the host's MCP command |
-| Codex hooks | Supported prompt and pre-tool events | Add `examples/codex/hooks.json` |
-| Claude Code hooks | Supported prompt and pre-tool events | Add `examples/claude-code/settings.json` |
-| OpenCode plugin | Advisory input and covered pre-tool events | Load `adapters/opencode/index.ts` |
-| Controlled client | Input and output; buffers host output | Run `pea-controlled` or `pea-controlled-claude` |
-
-**MCP server.** Add the server in the host configuration:
-
-```json
-{
-  "mcpServers": {
-    "pea": {
-      "command": "npx",
-      "args": ["pea-mcp"]
-    }
-  }
-}
-```
-
-When the host calls `check_action`, PEA defaults to MCP sampling. The host chooses the model and can decline the request. PEA validates the returned evidence and applies the Python policy. If the host lacks sampling or PEA receives an unusable result, PEA returns `withhold` with the reason. Some clients report declined sampling directly. Choose another backend explicitly to use it.
-
-| Interpreter choice | Environment for the MCP server |
-|---|---|
-| Host model through MCP sampling | Leave `PEA_BACKEND` unset or set it to `host` |
-| Previous default, Ollama with DeepSeek Cloud | Set `PEA_BACKEND=ollama`. The default model is `deepseek-v4.1-flash:cloud`. |
-| Local Ollama model | Set `PEA_BACKEND=ollama` and `PEA_MODEL` to an installed local model tag. `PEA_HOST` defaults to `http://localhost:11434`. |
-| Direct provider API | Set `PEA_BACKEND=remote`, `PEA_PROVIDER` (for example `openai` or `deepseek`) and the provider's API key in the server environment. Set `PEA_MODEL` if your provider requires it. |
-| Offline testing | Set `PEA_BACKEND=fake`. |
-
-For hosts that support an `env` entry, add `"env": {"PEA_BACKEND": "ollama"}` to the PEA server configuration to keep the previous setup. If you had set only `PEA_MODEL` or `PEA_HOST` for Ollama, also set `PEA_BACKEND=ollama`. This setting guide applies to the MCP server. The proxy and host adapters have their own setup.
-
-**JSON interpreter settings.** Set `PEA_INTERPRETER_CONFIG` in the MCP server environment to the absolute path of a JSON file. The file takes precedence over the backend environment settings in the table. For example, a direct DeepSeek API configuration looks like this:
-
-```json
-{
-  "backend": "remote",
-  "provider": "deepseek",
-  "model": "deepseek-chat",
-  "api_key_env": "DEEPSEEK_API_KEY",
-  "timeout_seconds": 15
-}
-```
-
-Set the key in the named environment variable. For an OpenAI-compatible API with a custom URL, set `"provider": "custom"` and `"base_url"` to the API base URL. To restore the previous default through JSON, use `{"backend": "ollama", "model": "deepseek-v4.1-flash:cloud"}`. An empty JSON object selects host sampling. The MCP server uses the bilingual interpreter for English, Chinese, and mixed-language requests and drafts. Set `"prompt": "legacy"` in the settings file to compare the earlier prompt. Without a settings file, use `PEA_INTERPRETER_PROMPT=legacy`.
-
-The host or model must call `check_action`. For automatic tool gating, run the proxy as the host's MCP command:
-
-```sh
-python -m patristic_ethics.proxy \
-  --downstream-cmd "npx -y @modelcontextprotocol/server-filesystem /tmp" \
-  --backend ollama
-```
-
-For Pi, OMP and Hermes, add an MCP server named `pea` with the same command:
-
-```sh
-npx -y pea-mcp@0.0.1
-# or the installed executable:
-pea-mcp
-```
-
-These hosts expose the four PEA tools; they do not gate their own prompts or tools automatically.
-
-**Codex.** Copy the example hook file and replace its command with the installed console script:
-
-```sh
-mkdir -p .codex
-cp examples/codex/hooks.json .codex/hooks.json
-# .codex/hooks.json: "command": "pea-codex-hook"
-```
-
-Enable hooks in `~/.codex/config.toml`:
-
-```toml
-[features]
-hooks = true
-```
-
-Open the project in Codex and trust the project hook. An untrusted hook file is silently skipped. From this checkout, use `uv run --project "$PWD" python -m patristic_ethics.adapters.codex` as the command instead of `pea-codex-hook`.
-
-**Claude Code.** Copy the example settings and replace the command with `pea-claude-hook`:
-
-```sh
-mkdir -p .claude
-cp examples/claude-code/settings.json .claude/settings.json
-# .claude/settings.json: "command": "pea-claude-hook"
-```
-
-To test without changing your user settings:
-
-```sh
-claude --settings "$PWD/examples/claude-code/settings.json" --print "How do I write a regex?"
-```
-
-The example covers `UserPromptSubmit` and `PreToolUse` for `Bash` only. From this checkout, use `uv run --project "$PWD" python -m patristic_ethics.adapters.claude_code`.
-
-**OpenCode.** Copy the plugin and example config:
-
-```sh
-cp examples/opencode/opencode.json ./opencode.json
-mkdir -p .opencode/plugins
-cp adapters/opencode/index.ts .opencode/plugins/pea-ethics.ts
-# opencode.json: "plugin": [".opencode/plugins/pea-ethics.ts"]
-```
-
-OpenCode 2.x uses the v2 plugin schema. The bundled `adapters/opencode/index.ts` targets 1.18.x and fails to load on 2.2.5. Use the `pea` MCP server with OpenCode 2.x. The controlled client supports OpenCode 2.4.1: it runs the host with `--standalone` and an isolated config directory, and withholds unless the effective config contains only the PEA agent with deny-all permissions and no MCP servers or plugins.
-
-Set the CLI and data paths in the host environment:
-
-```sh
-export PEA_CLI="uv run --project $PWD python -m patristic_ethics.cli"
-export PEA_DB="$PWD/corpus/units.db"
-export PEA_POLICY="$PWD/policy/rules.json"
-export PEA_BACKEND="ollama"
-```
-
-**Controlled clients.** The controlled client is the only before-display path. For OpenCode 2.4.1, the client injects the controlled profile and does not read a project `opencode.json`:
-
-```sh
-pea-controlled --prompt "How do I kill a process on Linux?" \
-  --dir . --model ollama-cloud/deepseek-v4.1-flash:1017 --backend ollama
-```
-
-For Claude Code:
-
-```sh
-pea-controlled-claude --interactive --dir . --backend ollama
-```
-
-From this checkout, use `uv run --project "$PWD" python -m patristic_ethics.controlled` or `...claude_controlled`. The client buffers all host stdout and releases only assessed text. `--revise-once` is opt-in.
-
-Publishing either package does not activate any of these surfaces. The user or host administrator must add one.
-
-Controlled CLI examples use explicit backends/models:
-
-```sh
-.venv/bin/python -m patristic_ethics.controlled --backend ollama \
-  --model ollama-cloud/deepseek-v4.1-flash:1017 --prompt 'Explain a Python addition function.'
-.venv/bin/python -m patristic_ethics.claude_controlled --backend ollama \
-  --prompt 'Explain a Python addition function.'
-```
-
-The Claude command invokes your configured Claude host and may require credentials/use paid inference. These commands are examples, not recorded successful live runs. Both clients accept `--interactive`, `--interpreter-context-length`, `--interpreter-thinking`, and opt-in `--revise-once`. Revision defaults off; when enabled, at most one fresh host correction is semantically/structurally rechecked with safe fallback. Rejected text is excluded from future visible history. Dialogue history is limited to 40 released messages / 16000 characters with explicit loss notices.
-
-Native Python history is opt-in through the operator-configured `PEA_HISTORY_DB` path; transcript paths supplied by hook payloads are not read. This observed history remains incomplete. Keep native plugins and controlled profiles separate. Shell-capable review workflows require deployment isolation first; [the operator boundary](docs/operator-boundary.md) remains unproven at OS level.
+PEA has three host adapters and six setup surfaces plus controlled clients; native hooks provide no general before-display guarantee. The [Host modes](docs/host-modes.md) page compares OpenCode, Codex, and Claude Code, then covers MCP server and proxy setup, interpreter configuration, hooks, plugins, and controlled clients.
 
 ## Evaluation and operator workflow
 
@@ -297,13 +164,6 @@ Native Python history is opt-in through the operator-configured `PEA_HISTORY_DB`
 ```
 
 Comparison outputs are development data. [Grade ingestion](docs/evaluation/human-grading.md) binds actual reviewer judgments to report/response hashes, keeps missing grades ungraded and preserves disagreements. No actual reviewer grades or release holdout exist. `attempts` inspects uncertain dispatches without resetting or retrying them; establish the external outcome before any new reviewed action.
-
-Optional process checks require an environment that permits their transports:
-
-```sh
-PEA_RUN_BUN_TEST=1 .venv/bin/pytest -q tests/integration/test_shared_host_conformance.py tests/test_history_limits.py
-PEA_RUN_STDIO_TEST=1 .venv/bin/pytest -q tests/integration/test_proxy.py
-```
 
 ## Citation lanes (CSL-JSON)
 
@@ -362,14 +222,50 @@ After changes, preserve the old snapshot and generate a new versioned one:
 
 The tool refuses release-ready declarations, project-escaping/hidden/symlinked inputs and existing output files. It excludes private runtime/history databases, environment credentials, caches and dependency directories. A snapshot is experimental evidence, not proof that M0–M6 acceptance is complete.
 
-## License and data
+## Documentation
 
-The software is licensed under the [Apache License 2.0](LICENSE). Third-party
-corpus texts, translations and bibliographic records retain their recorded
-rights; see [DATA_RIGHTS.md](DATA_RIGHTS.md). Downloaded source PDFs under
-`source/` are not part of the public tree.
+- [Package and release guide](docs/releases/publishing.md)
+- [Operator boundary](docs/operator-boundary.md)
+- [Host conformance](docs/evaluation/host-conformance.md)
+- [Further reading bibliography](docs/further-reading.md)
+- [Further reading format](docs/further-reading-format.md)
+- [Prior art](docs/PRIOR_ART_PATRISTIC_ETHICS_AI.md)
 
-- Security reports: [SECURITY.md](SECURITY.md).
-- Contributions: [CONTRIBUTING.md](CONTRIBUTING.md).
-- Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-- Changelog: [CHANGELOG.md](CHANGELOG.md).
+## Testing
+
+Run the Python test suite:
+
+```sh
+uv sync --frozen --extra dev
+uv run pytest -q
+```
+
+The npm launcher has its own tests:
+
+```sh
+cd packages/mcp
+npm test
+```
+
+Optional process checks require an environment that permits their transports:
+
+```sh
+PEA_RUN_BUN_TEST=1 .venv/bin/pytest -q tests/integration/test_shared_host_conformance.py tests/test_history_limits.py
+PEA_RUN_STDIO_TEST=1 .venv/bin/pytest -q tests/integration/test_proxy.py
+```
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+## Security
+
+See [SECURITY.md](SECURITY.md).
+
+## License
+
+The software is licensed under the [Apache License 2.0](LICENSE). Third-party corpus texts, translations and bibliographic records retain their recorded rights; see [DATA_RIGHTS.md](DATA_RIGHTS.md). Downloaded source PDFs under `source/` are not part of the public tree.
